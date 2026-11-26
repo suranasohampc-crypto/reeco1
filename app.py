@@ -130,6 +130,19 @@ def indian(v):
         whole=','.join(parts+[tail])
     return ('-' if v<0 and float(s)!=0 else '')+whole+'.'+dec
 
+def compact_tables(rows):
+    """Shrink the 31 checks into two small tables. Values shown are the reco sheet totals; status covers the match with the offset summary."""
+    by={r['label']:r for r in rows}
+    ok=lambda rs: '✓' if all(r['match'] for r in rs) else '✗ DIFF'
+    t=[by['Outward (NRC)'],by['Non-Taxable'],by['Outward Total (NRC + Non-Taxable)']]
+    turnover=[{'Outward (NRC)':indian(t[0]['reco']),'Non-Taxable':indian(t[1]['reco']),'Outward Total':indian(t[2]['reco']),'Match':ok(t)}]
+    tax=[]
+    for label in ['Liability on Outward','Liability on Reverse Charge','ITC Eligible (NRC)','ITC Eligible (RC)','ITC Reversed','ITC Ineligible','ITC Reclaimed']:
+        rs=[by[f'{label} - {h}'] for h,_ in HEADS]
+        tax.append({'Section':label,**{h:indian(r['reco']) for (h,_),r in zip(HEADS,rs)},'Match':ok(rs)})
+    failures=[{'Metric':r['label'],'Reco sheet':indian(r['reco']),'Offset Summary':indian(r['source'])} for r in rows if not r['match']]
+    return turnover,tax,failures
+
 def fill_batch(inputs):
     files, errors, used = [], [], set()
     for source, data in inputs:
@@ -220,8 +233,11 @@ if __name__=='__main__':
                     st.download_button(f"Download {f['name']}", f['data'], f['name'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', key=f'download_{i}')
                 else:
                     st.error('Verification failed: the reco sheet does not match the offset summary. Download is blocked.')
-                table=[{'Metric':r['label'],'Reco sheet total':indian(r['reco']),'Offset Summary total':indian(r['source']),'Match':'✓' if r['match'] else '✗ DIFF'} for r in f['rows']]
-                st.table(table)
+                turnover,tax,failures=compact_tables(f['rows'])
+                st.table(turnover)
+                st.table(tax)
+                if failures:
+                    st.table(failures)
                 for e in f['month_errors']:
                     st.error(e)
-                st.caption('Reco sheet totals are read from the generated workbook itself (its input cells and total formulas). Offset Summary totals are the sum of the 12 month rows in your uploaded file. Outward Total = Outward (NRC) + Non-Taxable; Outward (RC) is excluded.')
+                st.caption('Figures shown are reco sheet totals, read from the generated workbook itself (its input cells and total formulas). Offset Summary totals are the sum of the 12 month rows in your uploaded file. Outward Total = Outward (NRC) + Non-Taxable; Outward (RC) is excluded.')
